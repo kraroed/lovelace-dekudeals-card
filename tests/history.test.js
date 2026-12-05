@@ -69,3 +69,12 @@ test("distinguishes unavailable required sensors from valid empty arrays", () =>
   assert.deepEqual(getRequiredSensorViewState({ state: "0", attributes: { copies: [] } }, "copies"), { status: "ready", items: [] });
   assert.deepEqual(getRequiredSensorViewState({ state: "85", attributes: { items: [{ name: "Game" }] } }, "items"), { status: "ready", items: [{ name: "Game" }] });
 });
+
+
+test("blocks service actions while busy or without a Home Assistant connection", () => {
+  const { getRequiredSensorAction } = require("../dekudeals-card.js");
+  assert.equal(getRequiredSensorAction({}, false), true);
+  assert.equal(getRequiredSensorAction({}, true), false);
+  assert.equal(getRequiredSensorAction(null, false), false);
+  assert.equal(getRequiredSensorAction(undefined, true), false);
+});
