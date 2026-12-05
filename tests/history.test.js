@@ -1,5 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+global.HTMLElement = class {};
+global.customElements = { get: () => undefined, define: () => undefined };
+global.window = { customCards: [] };
 const { getRecentHistoryEvents, formatHistoryDate, renderHistoryRows } = require("../dekudeals-card.js");
 
 const event = (id, overrides = {}) => ({ event_id: id, copy_id: "copy-1", game: "Test Game", event: "lent", borrower: "Alex", lent_at: "2026-12-04T12:00:00+00:00", due_date: null, ...overrides });
