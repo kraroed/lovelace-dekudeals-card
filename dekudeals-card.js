@@ -22,11 +22,11 @@ const getHistoryViewState = (historyState, configured = true) => {
     return { status: "unavailable", events: [], total: 0 };
   }
   const attributes = historyState.attributes;
-  if (!Array.isArray(attributes?.recent_events) || !Number.isFinite(Number(attributes?.total_events))) {
+  if (!Array.isArray(attributes?.recent_events) || !Number.isInteger(attributes?.total_events) || attributes.total_events < 0) {
     return { status: "invalid", events: [], total: 0 };
   }
   const events = getRecentHistoryEvents(attributes);
-  const total = Math.max(0, Number(attributes.total_events));
+  const total = attributes.total_events;
   if (events.length) return { status: "events", events, total };
   return { status: total === 0 ? "empty" : "no_recent_events", events: [], total };
 };
