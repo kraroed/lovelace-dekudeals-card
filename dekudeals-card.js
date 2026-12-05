@@ -302,7 +302,7 @@ class DekuDealsCard extends HTMLElement {
         @media(max-width:520px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.review-row{align-items:flex-start;flex-direction:column}}
       </style>
       <ha-card>
-        <div class="head"><div class="heading"><h2>${esc(this._config.title)}</h2><div class="heading-actions"><span class="meta">${collectionCountLabel}</span><button data-action="refresh" ${this._refreshing ? "disabled" : ""}>${this._refreshing ? "Refreshing…" : "Refresh collection"}</button></div></div>
+        <div class="head"><div class="heading"><h2>${esc(this._config.title)}</h2><div class="heading-actions"><span class="meta">${collectionCountLabel}</span><button data-action="refresh" ${this._busy || this._refreshing ? "disabled" : ""}>${this._refreshing ? "Refreshing…" : "Refresh collection"}</button></div></div>
           <div class="stats">
             <div class="stat"><b>${unavailable ? "—" : possession}</b><span>In possession</span></div>
             <div class="stat"><b>${unavailable ? "—" : activeCount}</b><span>Lent out</span></div>
