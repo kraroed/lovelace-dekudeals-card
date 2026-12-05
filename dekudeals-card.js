@@ -11,6 +11,23 @@ const isArtworkUrl = (value) => typeof value === "string" && (
 );
 const platformKey = (value) => String(value || "Unknown").trim().toLocaleLowerCase();
 
+const getRecentHistoryEvents = (attributes) => {
+  const events = attributes?.recent_events;
+  return Array.isArray(events) ? events.filter((event) => event && typeof event === "object" && typeof event.event_id === "string" && typeof event.game === "string" && typeof event.borrower === "string" && ["lent", "returned"].includes(event.event)).slice(0, 20) : [];
+};
+const formatHistoryDate = (value) => {
+  if (typeof value !== "string" || !value) return "Date unavailable";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString();
+};
+const renderHistoryRows = (events) => events.map((event) => {
+  const returned = event.event === "returned";
+  const date = returned ? event.returned_at : event.lent_at;
+  const due = event.due_date ? " · Due " + esc(event.due_date) : "";
+  return '<div class="history-row"><div><strong>' + esc(event.game) + '</strong><small><span class="pill ' + (returned ? "" : "loan") + '">' + (returned ? "Returned" : "Lent out") + '</span> · ' + (returned ? "Returned" : "Lent to") + " " + esc(event.borrower) + '</small><small>' + esc(formatHistoryDate(date)) + due + '</small></div></div>';
+}).join("");
+if (typeof module !== "undefined" && module.exports) module.exports = { getRecentHistoryEvents, formatHistoryDate, renderHistoryRows };
+
 // Original, text-based artwork placeholders. Match platform names flexibly because
 // DekuDeals may use different display labels for the same console family.
 const platformArtwork = (value) => {
@@ -79,6 +96,7 @@ class DekuDealsCard extends HTMLElement {
       overdue_entity: config.overdue_entity || "",
       needs_review_entity: config.needs_review_entity || "",
       unmatched_entity: config.unmatched_entity || "",
+      history_entity: config.history_entity || "sensor.dekudeals_game_lending_history",
       config_entry_id: config.config_entry_id || "",
       show_descriptions: config.show_descriptions !== false,
       show_inventory: config.show_inventory !== false,
@@ -96,6 +114,7 @@ class DekuDealsCard extends HTMLElement {
       this._config.collection_entity, this._config.inventory_entity,
       this._config.lent_out_entity, this._config.overdue_entity,
       this._config.needs_review_entity, this._config.unmatched_entity,
+      this._config.history_entity,
     ].filter(Boolean);
     const signature = entityIds.map((id) => {
       const state = hass?.states?.[id];
@@ -204,6 +223,10 @@ class DekuDealsCard extends HTMLElement {
     const loanCopyOptions = availableCopies.map((copy) =>
       `<option value="${esc(copy.copy_id)}" ${this._selectedCopy === copy.copy_id ? "selected" : ""}>${esc(copy.game)} · ${esc(copy.platform)}</option>`
     ).join("");
+    const historyState = this._state(this._config.history_entity);
+    const historyEvents = getRecentHistoryEvents(historyState?.attributes);
+    const historyTotal = Number(historyState?.attributes?.total_events) || 0;
+    const historyRows = renderHistoryRows(historyEvents);
     const reviewRows = copies.filter((copy) => copy.needs_review || (copy.source === "dekudeals" && copy.collection_present === false))
       .map((copy) => `<div class="review-row"><div><strong>${esc(copy.game)}</strong><small>${esc(copy.review_reason || "Collection match needs confirmation")}</small></div><div class="review-actions"><button data-action="resolve" data-resolution="present" data-copy="${esc(copy.copy_id)}">Present</button><button data-action="resolve" data-resolution="not_present" data-copy="${esc(copy.copy_id)}">Not present</button><button data-action="resolve" data-resolution="manual" data-copy="${esc(copy.copy_id)}">Manual</button></div></div>`).join("");
     this.shadowRoot.innerHTML = `
@@ -235,7 +258,8 @@ class DekuDealsCard extends HTMLElement {
         .meta,.description,small{color:var(--secondary-text-color);font-size:.75rem}.meta{margin-top:4px}.description{margin:6px 0 0;line-height:1.35}.description summary{display:flex;align-items:flex-start;gap:5px;cursor:pointer;list-style:none}.description summary::-webkit-details-marker{display:none}.description-preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;flex:1;min-width:0}.description-more,.description-less{color:var(--primary-color);white-space:nowrap;font-weight:500}.description-less{display:none}.description[open] .description-preview,.description[open] .description-more{display:none}.description[open] .description-less{display:inline}.description>p{margin:6px 0 0;line-height:1.4}
         .panel{padding:0 16px 16px}.section-title{font-size:.95rem;margin:12px 0 4px}.copy-row,.loan-row,.review-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--divider-color)}
         .thumb{width:42px;height:63px;object-fit:contain;object-position:center;border-radius:5px;background:var(--secondary-background-color)}.thumb.blank{display:grid;place-items:center;background:var(--secondary-background-color)}
-        .copy-main,.loan-row>div,.review-row>div:first-child{flex:1;min-width:0}.copy-main strong,.loan-row strong,.review-row strong{display:block}
+        .copy-main,.loan-row>div,.review-row>div:first-child,.history-row>div{flex:1;min-width:0}.copy-main strong,.loan-row strong,.review-row strong,.history-row strong{display:block}
+        .history-row{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--divider-color)}
         small{display:block;margin-top:3px}.pill{display:inline-block;border-radius:20px;padding:2px 7px;background:var(--secondary-background-color)}
         .pill.loan{background:var(--info-color,#2477a8);color:white}.pill.warn{background:var(--warning-color,#a66a00);color:white}
         .loan-form{display:flex;gap:8px;flex-wrap:wrap;padding:12px 0}.loan-form input{flex:1;min-width:120px}
@@ -254,7 +278,7 @@ class DekuDealsCard extends HTMLElement {
         </div>
         <nav>
           <button data-view="collection" data-collection-type="game" class="${this._view === "collection" && this._collectionType === "game" ? "active" : ""}">Games (${gameCount})</button><button data-view="collection" data-collection-type="dlc" class="${this._view === "collection" && this._collectionType === "dlc" ? "active" : ""}">DLC (${dlcCount})</button>
-          ${this._config.show_inventory ? '<button data-view="inventory" class="' + (this._view === "inventory" ? "active" : "") + '">My copies</button><button data-view="loans" class="' + (this._view === "loans" ? "active" : "") + '">Loans</button><button data-view="review" class="' + (this._view === "review" ? "active" : "") + '">Review</button>' : ""}
+          ${this._config.show_inventory ? '<button data-view="inventory" class="' + (this._view === "inventory" ? "active" : "") + '">My copies</button><button data-view="loans" class="' + (this._view === "loans" ? "active" : "") + '">Loans</button><button data-view="review" class="' + (this._view === "review" ? "active" : "") + '">Review</button><button data-view="history" class="' + (this._view === "history" ? "active" : "") + '">History</button>' : ""}
         </nav>
         ${this._error ? `<div class="error">${esc(this._error)}</div>` : ""}
         ${unavailable ? '<div class="error">Waiting for the configured DekuDeals sensors. Check both entity IDs in the card configuration.</div>' :
@@ -288,7 +312,8 @@ class DekuDealsCard extends HTMLElement {
             <h3 class="section-title">Active loans</h3>
             ${loanRows.length ? loanRows : '<div class="empty">No games are currently lent out.</div>'}
           </div>`
-        : '<div class="panel">' + (reviewRows.length ? reviewRows : '<div class="empty">Nothing needs review.</div>') + '</div>'}
+        : this._view === "review" ? '<div class="panel">' + (reviewRows.length ? reviewRows : '<div class="empty">Nothing needs review.</div>') + '</div>'
+        : '<div class="panel"><h3 class="section-title">Lending history</h3>' + (!this._config.history_entity ? '<div class="empty">Configure the Game Lending History sensor to show recent events.</div>' : !historyState ? '<div class="empty">Waiting for the configured Game Lending History sensor.</div>' : historyRows ? historyRows + '<div class="foot">Showing ' + historyEvents.length + ' of ' + historyTotal + ' total events · Newest first</div>' : historyTotal === 0 ? '<div class="empty">No lending history has been recorded yet.</div>' : '<div class="empty">The history sensor has no recent events available.</div>') + '</div>'}
       </ha-card>`;
     this._restoreRenderState(renderState);
     this.shadowRoot.removeEventListener("click", this._boundClick);
@@ -515,6 +540,7 @@ class DekuDealsCardEditor extends HTMLElement {
       <label class="field"><span>Optional overdue count sensor</span><input name="overdue_entity" value="${esc(this._config.overdue_entity)}" placeholder="sensor.dekudeals_games_overdue"></label>
       <label class="field"><span>Optional needs-review count sensor</span><input name="needs_review_entity" value="${esc(this._config.needs_review_entity)}" placeholder="sensor.dekudeals_inventory_needs_review"></label>
       <label class="field"><span>Optional unmatched count sensor</span><input name="unmatched_entity" value="${esc(this._config.unmatched_entity)}" placeholder="sensor.dekudeals_unmatched_physical_games"></label>
+      <label class="field"><span>Game Lending History sensor (latest 20 events)</span><input name="history_entity" value="${esc(this._config.history_entity || "sensor.dekudeals_game_lending_history")}" placeholder="sensor.dekudeals_game_lending_history"></label>
       <label class="field"><span>Optional integration config entry ID (for multiple collections)</span><input name="config_entry_id" value="${esc(this._config.config_entry_id)}"></label>
       <label class="field"><span>Card title</span><input name="title" value="${esc(this._config.title || "DekuDeals Collection")}"></label>
       <label class="field"><span>Default collection view</span><select name="view_mode"><option value="grid" ${this._config.view_mode === "carousel" || this._config.view_mode === "collapsed" ? "" : "selected"}>Grid</option><option value="carousel" ${this._config.view_mode === "carousel" ? "selected" : ""}>Carousel</option><option value="collapsed" ${this._config.view_mode === "collapsed" ? "selected" : ""}>Collapsed</option></select></label>
