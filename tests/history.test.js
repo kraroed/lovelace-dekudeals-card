@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 global.HTMLElement = class {};
 global.customElements = { get: () => undefined, define: () => undefined };
 global.window = { customCards: [] };
-const { getRecentHistoryEvents, formatHistoryDate, renderHistoryRows } = require("../dekudeals-card.js");
+const { getRecentHistoryEvents, getHistoryViewState, formatHistoryDate, renderHistoryRows } = require("../dekudeals-card.js");
 
 const event = (id, overrides = {}) => ({ event_id: id, copy_id: "copy-1", game: "Test Game", event: "lent", borrower: "Alex", lent_at: "2026-12-04T12:00:00+00:00", due_date: null, ...overrides });
 
@@ -34,4 +34,22 @@ test("renders lent and returned events with escaped user content", () => {
   assert.match(html, /Lent out/);
   assert.match(html, /Returned/);
   assert.equal((html.match(/class="history-row"/g) || []).length, 2);
+});
+test("distinguishes unavailable and unknown sensor states from an empty history", () => {
+  for (const state of ["unavailable", "unknown"]) {
+    assert.equal(getHistoryViewState({ state, attributes: {} }).status, "unavailable");
+  }
+  assert.equal(getHistoryViewState(null).status, "waiting");
+  assert.equal(getHistoryViewState(undefined, false).status, "not_configured");
+  assert.equal(getHistoryViewState({ state: "0", attributes: { recent_events: [], total_events: 0 } }).status, "empty");
+});
+
+test("distinguishes malformed or missing history data from a genuine empty history", () => {
+  assert.equal(getHistoryViewState({ state: "0", attributes: {} }).status, "invalid");
+  assert.equal(getHistoryViewState({ state: "0", attributes: { recent_events: "bad", total_events: 0 } }).status, "invalid");
+  assert.equal(getHistoryViewState({ state: "2", attributes: { recent_events: [], total_events: 2 } }).status, "no_recent_events");
+  const populated = getHistoryViewState({ state: "1", attributes: { recent_events: [event("one")], total_events: 1 } });
+  assert.equal(populated.status, "events");
+  assert.equal(populated.events.length, 1);
+  assert.equal(populated.total, 1);
 });
