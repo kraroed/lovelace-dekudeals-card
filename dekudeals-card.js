@@ -15,6 +15,21 @@ const getRecentHistoryEvents = (attributes) => {
   const events = attributes?.recent_events;
   return Array.isArray(events) ? events.filter((event) => event && typeof event === "object" && typeof event.event_id === "string" && typeof event.game === "string" && typeof event.borrower === "string" && ["lent", "returned"].includes(event.event)).slice(0, 20) : [];
 };
+const getHistoryViewState = (historyState, configured = true) => {
+  if (!configured) return { status: "not_configured", events: [], total: 0 };
+  if (!historyState) return { status: "waiting", events: [], total: 0 };
+  if (["unavailable", "unknown"].includes(String(historyState.state || "").toLowerCase())) {
+    return { status: "unavailable", events: [], total: 0 };
+  }
+  const attributes = historyState.attributes;
+  if (!Array.isArray(attributes?.recent_events) || !Number.isFinite(Number(attributes?.total_events))) {
+    return { status: "invalid", events: [], total: 0 };
+  }
+  const events = getRecentHistoryEvents(attributes);
+  const total = Math.max(0, Number(attributes.total_events));
+  if (events.length) return { status: "events", events, total };
+  return { status: total === 0 ? "empty" : "no_recent_events", events: [], total };
+};
 const formatHistoryDate = (value) => {
   if (typeof value !== "string" || !value) return "Date unavailable";
   const date = new Date(value);
@@ -26,7 +41,7 @@ const renderHistoryRows = (events) => events.map((event) => {
   const due = event.due_date ? " · Due " + esc(event.due_date) : "";
   return '<div class="history-row"><div><strong>' + esc(event.game) + '</strong><small><span class="pill ' + (returned ? "" : "loan") + '">' + (returned ? "Returned" : "Lent out") + '</span> · ' + (returned ? "Returned" : "Lent to") + " " + esc(event.borrower) + '</small><small>' + esc(formatHistoryDate(date)) + due + '</small></div></div>';
 }).join("");
-if (typeof module !== "undefined" && module.exports) module.exports = { getRecentHistoryEvents, formatHistoryDate, renderHistoryRows };
+if (typeof module !== "undefined" && module.exports) module.exports = { getRecentHistoryEvents, getHistoryViewState, formatHistoryDate, renderHistoryRows };
 
 // Original, text-based artwork placeholders. Match platform names flexibly because
 // DekuDeals may use different display labels for the same console family.
@@ -224,8 +239,9 @@ class DekuDealsCard extends HTMLElement {
       `<option value="${esc(copy.copy_id)}" ${this._selectedCopy === copy.copy_id ? "selected" : ""}>${esc(copy.game)} · ${esc(copy.platform)}</option>`
     ).join("");
     const historyState = this._state(this._config.history_entity);
-    const historyEvents = getRecentHistoryEvents(historyState?.attributes);
-    const historyTotal = Number(historyState?.attributes?.total_events) || 0;
+    const historyView = getHistoryViewState(historyState, Boolean(this._config.history_entity));
+    const historyEvents = historyView.events;
+    const historyTotal = historyView.total;
     const historyRows = renderHistoryRows(historyEvents);
     const reviewRows = copies.filter((copy) => copy.needs_review || (copy.source === "dekudeals" && copy.collection_present === false))
       .map((copy) => `<div class="review-row"><div><strong>${esc(copy.game)}</strong><small>${esc(copy.review_reason || "Collection match needs confirmation")}</small></div><div class="review-actions"><button data-action="resolve" data-resolution="present" data-copy="${esc(copy.copy_id)}">Present</button><button data-action="resolve" data-resolution="not_present" data-copy="${esc(copy.copy_id)}">Not present</button><button data-action="resolve" data-resolution="manual" data-copy="${esc(copy.copy_id)}">Manual</button></div></div>`).join("");
@@ -313,7 +329,7 @@ class DekuDealsCard extends HTMLElement {
             ${loanRows.length ? loanRows : '<div class="empty">No games are currently lent out.</div>'}
           </div>`
         : this._view === "review" ? '<div class="panel">' + (reviewRows.length ? reviewRows : '<div class="empty">Nothing needs review.</div>') + '</div>'
-        : '<div class="panel"><h3 class="section-title">Lending history</h3>' + (!this._config.history_entity ? '<div class="empty">Configure the Game Lending History sensor to show recent events.</div>' : !historyState ? '<div class="empty">Waiting for the configured Game Lending History sensor.</div>' : historyRows ? historyRows + '<div class="foot">Showing ' + historyEvents.length + ' of ' + historyTotal + ' total events · Newest first</div>' : historyTotal === 0 ? '<div class="empty">No lending history has been recorded yet.</div>' : '<div class="empty">The history sensor has no recent events available.</div>') + '</div>'}
+        : '<div class="panel"><h3 class="section-title">Lending history</h3>' + (historyView.status === "not_configured" ? '<div class="empty">Configure the Game Lending History sensor to show recent events.</div>' : historyView.status === "waiting" ? '<div class="empty">Waiting for the configured Game Lending History sensor.</div>' : historyView.status === "unavailable" ? '<div class="empty">The Game Lending History sensor is currently unavailable. Recent events cannot be read yet.</div>' : historyView.status === "invalid" ? '<div class="empty">The Game Lending History sensor data is incomplete or malformed. Check the integration sensor before relying on this history.</div>' : historyView.status === "empty" ? '<div class="empty">No lending history has been recorded yet.</div>' : historyView.status === "no_recent_events" ? '<div class="empty">The history sensor reports ' + historyTotal + ' total events but has no recent events available.</div>' : historyRows + '<div class="foot">Showing ' + historyEvents.length + ' of ' + historyTotal + ' total events · Newest first</div>') + '</div>'}
       </ha-card>`;
     this._restoreRenderState(renderState);
     this.shadowRoot.removeEventListener("click", this._boundClick);
