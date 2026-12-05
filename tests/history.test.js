@@ -47,6 +47,9 @@ test("distinguishes unavailable and unknown sensor states from an empty history"
 test("distinguishes malformed or missing history data from a genuine empty history", () => {
   assert.equal(getHistoryViewState({ state: "0", attributes: {} }).status, "invalid");
   assert.equal(getHistoryViewState({ state: "0", attributes: { recent_events: "bad", total_events: 0 } }).status, "invalid");
+  assert.equal(getHistoryViewState({ state: "0", attributes: { recent_events: [], total_events: null } }).status, "invalid");
+  assert.equal(getHistoryViewState({ state: "0", attributes: { recent_events: [], total_events: "0" } }).status, "invalid");
+  assert.equal(getHistoryViewState({ state: "0", attributes: { recent_events: [], total_events: -1 } }).status, "invalid");
   assert.equal(getHistoryViewState({ state: "2", attributes: { recent_events: [], total_events: 2 } }).status, "no_recent_events");
   const populated = getHistoryViewState({ state: "1", attributes: { recent_events: [event("one")], total_events: 1 } });
   assert.equal(populated.status, "events");
