@@ -15,6 +15,7 @@ const getRecentHistoryEvents = (attributes) => {
   const events = attributes?.recent_events;
   return Array.isArray(events) ? events.filter((event) => event && typeof event === "object" && typeof event.event_id === "string" && typeof event.game === "string" && typeof event.borrower === "string" && ["lent", "returned"].includes(event.event)).slice(0, 20) : [];
 };
+const canStartServiceAction = (hass, busy) => Boolean(hass) && !busy;
 const getRequiredSensorViewState = (sensorState, attributeName) => {
   if (!sensorState) return { status: "waiting", items: [] };
   if (["unavailable", "unknown"].includes(String(sensorState.state || "").toLowerCase())) return { status: "unavailable", items: [] };
@@ -48,7 +49,7 @@ const renderHistoryRows = (events) => events.map((event) => {
   const due = event.due_date ? " · Due " + esc(event.due_date) : "";
   return '<div class="history-row"><div><strong>' + esc(event.game) + '</strong><small><span class="pill ' + (returned ? "" : "loan") + '">' + (returned ? "Returned" : "Lent out") + '</span> · ' + (returned ? "Returned" : "Lent to") + " " + esc(event.borrower) + '</small><small>' + esc(formatHistoryDate(date)) + due + '</small></div></div>';
 }).join("");
-if (typeof module !== "undefined" && module.exports) module.exports = { getRecentHistoryEvents, getHistoryViewState, getRequiredSensorViewState, formatHistoryDate, renderHistoryRows };
+if (typeof module !== "undefined" && module.exports) module.exports = { getRecentHistoryEvents, getHistoryViewState, getRequiredSensorAction: canStartServiceAction, getRequiredSensorViewState, formatHistoryDate, renderHistoryRows };
 
 // Original, text-based artwork placeholders. Match platform names flexibly because
 // DekuDeals may use different display labels for the same console family.
@@ -203,6 +204,9 @@ class DekuDealsCard extends HTMLElement {
     const displayItems = items.filter((item) => this._collectionType === "dlc" ? item.item_type === "dlc" : item.item_type !== "dlc");
     const gameCount = items.filter((item) => item.item_type !== "dlc").length;
     const dlcCount = items.length - gameCount;
+    const collectionCountLabel = collectionView.status === "ready" ? `${gameCount} games · ${dlcCount} DLC` : "— games · — DLC";
+    const gameTabLabel = collectionView.status === "ready" ? `Games (${gameCount})` : "Games (—)";
+    const dlcTabLabel = collectionView.status === "ready" ? `DLC (${dlcCount})` : "DLC (—)";
     const lent = copies.filter((copy) => copy.active_loan);
     const possession = copies.length - lent.length;
     const overdueCount = this._count(this._config.overdue_entity, lent.filter((copy) =>
@@ -298,7 +302,7 @@ class DekuDealsCard extends HTMLElement {
         @media(max-width:520px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.review-row{align-items:flex-start;flex-direction:column}}
       </style>
       <ha-card>
-        <div class="head"><div class="heading"><h2>${esc(this._config.title)}</h2><div class="heading-actions"><span class="meta">${gameCount} games · ${dlcCount} DLC</span><button data-action="refresh" ${this._refreshing ? "disabled" : ""}>${this._refreshing ? "Refreshing…" : "Refresh collection"}</button></div></div>
+        <div class="head"><div class="heading"><h2>${esc(this._config.title)}</h2><div class="heading-actions"><span class="meta">${collectionCountLabel}</span><button data-action="refresh" ${this._refreshing ? "disabled" : ""}>${this._refreshing ? "Refreshing…" : "Refresh collection"}</button></div></div>
           <div class="stats">
             <div class="stat"><b>${unavailable ? "—" : possession}</b><span>In possession</span></div>
             <div class="stat"><b>${unavailable ? "—" : activeCount}</b><span>Lent out</span></div>
@@ -307,7 +311,7 @@ class DekuDealsCard extends HTMLElement {
           </div>
         </div>
         <nav>
-          <button data-view="collection" data-collection-type="game" class="${this._view === "collection" && this._collectionType === "game" ? "active" : ""}">Games (${gameCount})</button><button data-view="collection" data-collection-type="dlc" class="${this._view === "collection" && this._collectionType === "dlc" ? "active" : ""}">DLC (${dlcCount})</button>
+          <button data-view="collection" data-collection-type="game" class="${this._view === "collection" && this._collectionType === "game" ? "active" : ""}">${gameTabLabel}</button><button data-view="collection" data-collection-type="dlc" class="${this._view === "collection" && this._collectionType === "dlc" ? "active" : ""}">${dlcTabLabel}</button>
           ${this._config.show_inventory ? '<button data-view="inventory" class="' + (this._view === "inventory" ? "active" : "") + '">My copies</button><button data-view="loans" class="' + (this._view === "loans" ? "active" : "") + '">Loans</button><button data-view="review" class="' + (this._view === "review" ? "active" : "") + '">Review</button><button data-view="history" class="' + (this._view === "history" ? "active" : "") + '">History</button>' : ""}
         </nav>
         ${this._error ? `<div class="error">${esc(this._error)}</div>` : ""}
@@ -499,7 +503,7 @@ class DekuDealsCard extends HTMLElement {
     if (lendButton) lendButton.disabled = !this._selectedCopy || !this._borrower.trim() || this._busy;
   }
   async _call(service, data) {
-    if (!this._hass || this._busy) return false;
+    if (!canStartServiceAction(this._hass, this._busy)) return false;
     this._busy = true; this._render();
     let succeeded = false;
     try {
