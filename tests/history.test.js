@@ -56,3 +56,16 @@ test("distinguishes malformed or missing history data from a genuine empty histo
   assert.equal(populated.events.length, 1);
   assert.equal(populated.total, 1);
 });
+
+
+test("distinguishes unavailable required sensors from valid empty arrays", () => {
+  const { getRequiredSensorViewState } = require("../dekudeals-card.js");
+  for (const state of ["unavailable", "unknown"]) {
+    assert.equal(getRequiredSensorViewState({ state, attributes: {} }, "copies").status, "unavailable");
+  }
+  assert.equal(getRequiredSensorViewState(null, "copies").status, "waiting");
+  assert.equal(getRequiredSensorViewState({ state: "0", attributes: {} }, "copies").status, "invalid");
+  assert.equal(getRequiredSensorViewState({ state: "0", attributes: { copies: "bad" } }, "copies").status, "invalid");
+  assert.deepEqual(getRequiredSensorViewState({ state: "0", attributes: { copies: [] } }, "copies"), { status: "ready", items: [] });
+  assert.deepEqual(getRequiredSensorViewState({ state: "85", attributes: { items: [{ name: "Game" }] } }, "items"), { status: "ready", items: [{ name: "Game" }] });
+});
