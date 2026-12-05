@@ -24,6 +24,7 @@ Version 0.6.3 supports the DekuDeals integration's signed same-origin Home Assis
 - Register new physical copies directly from the card.
 - Create loans directly from the Loans tab by selecting a physical copy, entering a borrower, and optionally setting a due date; return active loans from the same tab.
 - Loan overview and collection reconciliation review actions.
+- A History tab showing the newest 20 lending and return events from the integration’s Game Lending History sensor, with borrower and event date.
 - Responsive layout and Home Assistant theme variables.
 - No external API calls, account credentials, or separate metadata fetching. All data comes from the integration's sensor attributes.
 
@@ -66,6 +67,7 @@ lent_out_entity: sensor.dekudeals_games_lent_out
 overdue_entity: sensor.dekudeals_games_overdue
 needs_review_entity: sensor.dekudeals_inventory_needs_review
 unmatched_entity: sensor.dekudeals_unmatched_physical_games
+history_entity: sensor.dekudeals_game_lending_history
 columns: 4
 show_descriptions: true
 show_inventory: true
@@ -85,6 +87,7 @@ The collection entity must expose an `items` array. The inventory entity must ex
 | `overdue_entity` | No | — | Games Overdue sensor |
 | `needs_review_entity` | No | — | Inventory Needs Review sensor |
 | `unmatched_entity` | No | — | Unmatched Physical Games sensor |
+| `history_entity` | No | `sensor.dekudeals_game_lending_history` | Game Lending History sensor exposing `recent_events` and `total_events` |
 | `config_entry_id` | No | — | Specific integration config entry when multiple collections are configured |
 | `title` | No | DekuDeals Collection | Card heading |
 | `columns` | No | 4 | Collection grid columns (2–8) |
@@ -100,6 +103,7 @@ The collection entity must expose an `items` array. The inventory entity must ex
 - **My copies:** register a physical copy, view registered copies, and select a copy before entering a borrower and optional due date. Choose **Lend selected copy** to record the loan.
 - **Loans:** create a loan from the dedicated form at the top of the tab, then return an active loan with its **Return** button.
 - **Review:** resolve reconciliation flags as **Present**, **Not present**, or **Manual**.
+- **History:** review the newest 20 loan and return events, newest first. The integration retains the complete history; the card displays the bounded recent-event snapshot.
 
 Borrower names and lending information are private local inventory data managed by the integration. The card displays them from the inventory sensor and submits service calls to Home Assistant; it does not send them to DekuDeals.
 
