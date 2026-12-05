@@ -502,18 +502,24 @@ class DekuDealsCard extends HTMLElement {
     const lendButton = this.shadowRoot.querySelector('[data-action="lend-selected"]');
     if (lendButton) lendButton.disabled = !this._selectedCopy || !this._borrower.trim() || this._busy;
   }
-  async _call(service, data) {
+  async _call(service, data, options = {}) {
     if (!canStartServiceAction(this._hass, this._busy)) return false;
-    this._busy = true; this._render();
+    this._busy = true;
+    this._refreshing = options.refresh === true;
+    this._error = "";
+    this._render();
     let succeeded = false;
     try {
       await this._hass.callService("dekudeals", service, { ...data, ...(this._config.config_entry_id ? { config_entry_id: this._config.config_entry_id } : {}) });
-      this._error = "";
       succeeded = true;
     } catch (error) {
       console.error("DekuDeals card service call failed", error);
       this._error = error?.message || "The service call failed. Check Home Assistant logs and service configuration.";
-    } finally { this._busy = false; this._render(); }
+    } finally {
+      this._busy = false;
+      this._refreshing = false;
+      this._render();
+    }
     return succeeded;
   }
   async _handleClick(event) {
@@ -523,11 +529,7 @@ class DekuDealsCard extends HTMLElement {
     if (button.dataset.view) { this._view = button.dataset.view; this._render(); return; }
     if (button.dataset.layout) { this._layout = button.dataset.layout; this._render(); return; }
     if (button.dataset.action === "refresh") {
-      if (this._refreshing || !this._hass) return;
-      this._refreshing = true; this._error = ""; this._render();
-      try { await this._hass.callService("dekudeals", "refresh_collection", this._config.config_entry_id ? {config_entry_id:this._config.config_entry_id} : {}); }
-      catch (error) { console.error("DekuDeals collection refresh failed", error); this._error = error?.message || "Collection refresh failed. Check Home Assistant logs."; }
-      finally { this._refreshing = false; this._render(); }
+      await this._call("refresh_collection", {}, { refresh: true });
       return;
     }
     const copyId = button.dataset.copy;
@@ -589,6 +591,7 @@ class DekuDealsCardEditor extends HTMLElement {
     }));
   }
 }
+if (typeof module !== "undefined" && module.exports) module.exports.DekuDealsCard = DekuDealsCard;
 if (!customElements.get("dekudeals-card")) customElements.define("dekudeals-card", DekuDealsCard);
 if (!customElements.get("dekudeals-card-editor")) customElements.define("dekudeals-card-editor", DekuDealsCardEditor);
 window.customCards = window.customCards || [];
