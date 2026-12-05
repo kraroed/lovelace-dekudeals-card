@@ -15,6 +15,13 @@ const getRecentHistoryEvents = (attributes) => {
   const events = attributes?.recent_events;
   return Array.isArray(events) ? events.filter((event) => event && typeof event === "object" && typeof event.event_id === "string" && typeof event.game === "string" && typeof event.borrower === "string" && ["lent", "returned"].includes(event.event)).slice(0, 20) : [];
 };
+const getRequiredSensorViewState = (sensorState, attributeName) => {
+  if (!sensorState) return { status: "waiting", items: [] };
+  if (["unavailable", "unknown"].includes(String(sensorState.state || "").toLowerCase())) return { status: "unavailable", items: [] };
+  const items = sensorState.attributes?.[attributeName];
+  if (!Array.isArray(items)) return { status: "invalid", items: [] };
+  return { status: "ready", items };
+};
 const getHistoryViewState = (historyState, configured = true) => {
   if (!configured) return { status: "not_configured", events: [], total: 0 };
   if (!historyState) return { status: "waiting", events: [], total: 0 };
@@ -41,7 +48,7 @@ const renderHistoryRows = (events) => events.map((event) => {
   const due = event.due_date ? " · Due " + esc(event.due_date) : "";
   return '<div class="history-row"><div><strong>' + esc(event.game) + '</strong><small><span class="pill ' + (returned ? "" : "loan") + '">' + (returned ? "Returned" : "Lent out") + '</span> · ' + (returned ? "Returned" : "Lent to") + " " + esc(event.borrower) + '</small><small>' + esc(formatHistoryDate(date)) + due + '</small></div></div>';
 }).join("");
-if (typeof module !== "undefined" && module.exports) module.exports = { getRecentHistoryEvents, getHistoryViewState, formatHistoryDate, renderHistoryRows };
+if (typeof module !== "undefined" && module.exports) module.exports = { getRecentHistoryEvents, getHistoryViewState, getRequiredSensorViewState, formatHistoryDate, renderHistoryRows };
 
 // Original, text-based artwork placeholders. Match platform names flexibly because
 // DekuDeals may use different display labels for the same console family.
@@ -180,7 +187,9 @@ class DekuDealsCard extends HTMLElement {
     const renderState = this._captureRenderState();
     const collection = this._state(this._config.collection_entity);
     const inventory = this._state(this._config.inventory_entity);
-    const items = this._items();
+    const collectionView = getRequiredSensorViewState(collection, "items");
+    const inventoryView = getRequiredSensorViewState(inventory, "copies");
+    const items = collectionView.items;
     const platforms = [...new Set(items.map((item) => String(item.platform || "Unknown").trim() || "Unknown"))]
       .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
     if (platforms.length && !platforms.some((platform) => platformKey(platform) === platformKey(this._newPlatform))) {
@@ -189,7 +198,7 @@ class DekuDealsCard extends HTMLElement {
     const platformOptions = platforms.map((platform) =>
       `<option value="${esc(platformKey(platform))}">${esc(platform)}</option>`
     ).join("");
-    const copies = this._copies();
+    const copies = inventoryView.items;
     const filtered = this._filteredItems();
     const displayItems = items.filter((item) => this._collectionType === "dlc" ? item.item_type === "dlc" : item.item_type !== "dlc");
     const gameCount = items.filter((item) => item.item_type !== "dlc").length;
@@ -206,7 +215,12 @@ class DekuDealsCard extends HTMLElement {
     const attentionCount = copies.filter((copy) => copy.needs_review ||
       (copy.source === "dekudeals" && copy.collection_present === false)).length || Math.max(reviewCount, unmatchedCount);
     const activeCount = this._count(this._config.lent_out_entity, lent.length);
-    const unavailable = !collection || !inventory;
+    const unavailable = collectionView.status !== "ready" || inventoryView.status !== "ready";
+    const sensorError = [collectionView, inventoryView].some((view) => view.status === "unavailable")
+      ? "A configured DekuDeals sensor is unavailable or unknown. Inventory counts and actions are temporarily hidden until it recovers."
+      : [collectionView, inventoryView].some((view) => view.status === "invalid")
+        ? "A configured DekuDeals sensor is missing its required items or copies array. Check the integration sensor data before using inventory actions."
+        : "Waiting for the configured DekuDeals sensors. Check both entity IDs in the card configuration.";
     const renderGameCard = (item) => {
       const title = esc(item.name || "Untitled game");
       const artwork = platformArtwork(item.platform);
@@ -244,7 +258,7 @@ class DekuDealsCard extends HTMLElement {
     const historyTotal = historyView.total;
     const historyRows = renderHistoryRows(historyEvents);
     const reviewRows = copies.filter((copy) => copy.needs_review || (copy.source === "dekudeals" && copy.collection_present === false))
-      .map((copy) => `<div class="review-row"><div><strong>${esc(copy.game)}</strong><small>${esc(copy.review_reason || "Collection match needs confirmation")}</small></div><div class="review-actions"><button data-action="resolve" data-resolution="present" data-copy="${esc(copy.copy_id)}">Present</button><button data-action="resolve" data-resolution="not_present" data-copy="${esc(copy.copy_id)}">Not present</button><button data-action="resolve" data-resolution="manual" data-copy="${esc(copy.copy_id)}">Manual</button></div></div>`).join("");
+      .map((copy) => `<div class="review-row"><div><strong>${esc(copy.game)}</strong><small>${esc(copy.review_reason || "Collection match needs confirmation")}</small></div><div class="review-actions"><button data-action="resolve" data-resolution="present" data-copy="${esc(copy.copy_id)}" ${this._busy ? "disabled" : ""}>Present</button><button data-action="resolve" data-resolution="not_present" data-copy="${esc(copy.copy_id)}" ${this._busy ? "disabled" : ""}>Not present</button><button data-action="resolve" data-resolution="manual" data-copy="${esc(copy.copy_id)}" ${this._busy ? "disabled" : ""}>Manual</button></div></div>`).join("");
     this.shadowRoot.innerHTML = `
       <style>
         :host{display:block;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,inherit)}
@@ -286,10 +300,10 @@ class DekuDealsCard extends HTMLElement {
       <ha-card>
         <div class="head"><div class="heading"><h2>${esc(this._config.title)}</h2><div class="heading-actions"><span class="meta">${gameCount} games · ${dlcCount} DLC</span><button data-action="refresh" ${this._refreshing ? "disabled" : ""}>${this._refreshing ? "Refreshing…" : "Refresh collection"}</button></div></div>
           <div class="stats">
-            <div class="stat"><b>${possession}</b><span>In possession</span></div>
-            <div class="stat"><b>${activeCount}</b><span>Lent out</span></div>
-            <div class="stat"><b>${overdueCount}</b><span>Overdue</span></div>
-            <div class="stat"><b>${attentionCount}</b><span>Needs attention</span></div>
+            <div class="stat"><b>${unavailable ? "—" : possession}</b><span>In possession</span></div>
+            <div class="stat"><b>${unavailable ? "—" : activeCount}</b><span>Lent out</span></div>
+            <div class="stat"><b>${unavailable ? "—" : overdueCount}</b><span>Overdue</span></div>
+            <div class="stat"><b>${unavailable ? "—" : attentionCount}</b><span>Needs attention</span></div>
           </div>
         </div>
         <nav>
@@ -297,7 +311,7 @@ class DekuDealsCard extends HTMLElement {
           ${this._config.show_inventory ? '<button data-view="inventory" class="' + (this._view === "inventory" ? "active" : "") + '">My copies</button><button data-view="loans" class="' + (this._view === "loans" ? "active" : "") + '">Loans</button><button data-view="review" class="' + (this._view === "review" ? "active" : "") + '">Review</button><button data-view="history" class="' + (this._view === "history" ? "active" : "") + '">History</button>' : ""}
         </nav>
         ${this._error ? `<div class="error">${esc(this._error)}</div>` : ""}
-        ${unavailable ? '<div class="error">Waiting for the configured DekuDeals sensors. Check both entity IDs in the card configuration.</div>' :
+        ${unavailable ? `<div class="error">${esc(sensorError)}</div>` :
         this._view === "collection" ? `
           <div class="toolbar"><input id="search" type="search" placeholder="Search ${this._collectionType === "dlc" ? "DLC" : "games"}…" value="${esc(this._query)}">
             <div class="view-switch" role="group" aria-label="Collection view"><button data-layout="grid" class="${this._layout === "grid" ? "active" : ""}">Grid</button><button data-layout="carousel" class="${this._layout === "carousel" ? "active" : ""}">Carousel</button><button data-layout="collapsed" class="${this._layout === "collapsed" ? "active" : ""}">Collapsed</button></div>
@@ -485,7 +499,7 @@ class DekuDealsCard extends HTMLElement {
     if (lendButton) lendButton.disabled = !this._selectedCopy || !this._borrower.trim() || this._busy;
   }
   async _call(service, data) {
-    if (!this._hass) return false;
+    if (!this._hass || this._busy) return false;
     this._busy = true; this._render();
     let succeeded = false;
     try {
